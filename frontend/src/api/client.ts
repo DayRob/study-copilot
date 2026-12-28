@@ -5,6 +5,7 @@ export interface Subject {
   name: string
   file_count: number
   chunk_count: number
+  has_overview: boolean
 }
 
 export interface GraphNode {
@@ -87,29 +88,30 @@ const BASE = '/api'
 
 export async function fetchSubjects(): Promise<Subject[]> {
   const res = await fetch(`${BASE}/subjects`)
-  if (!res.ok) throw new Error('Failed to fetch subjects')
+  if (!res.ok) throw new Error(await readErrorDetail(res))
   return res.json()
 }
 
 export async function fetchKnowledgeGraph(): Promise<KnowledgeGraph> {
   const res = await fetch(`${BASE}/knowledge-graph`)
-  if (!res.ok) throw new Error('Failed to fetch knowledge graph')
+  if (!res.ok) throw new Error(await readErrorDetail(res))
   return res.json()
 }
 
 export async function fetchSubjectFiles(subjectId: number): Promise<SubjectFile[]> {
   const res = await fetch(`${BASE}/subjects/${subjectId}/files`)
-  if (!res.ok) throw new Error('Failed to fetch subject files')
+  if (!res.ok) throw new Error(await readErrorDetail(res))
   return res.json()
 }
 
 export async function startIngestion(): Promise<void> {
-  await fetch(`${BASE}/ingest/run`, { method: 'POST' })
+  const res = await fetch(`${BASE}/ingest/run`, { method: 'POST' })
+  if (!res.ok) throw new Error(await readErrorDetail(res))
 }
 
 export async function fetchIngestStatus(): Promise<IngestStatus> {
   const res = await fetch(`${BASE}/ingest/status`)
-  if (!res.ok) throw new Error('Failed to fetch ingest status')
+  if (!res.ok) throw new Error(await readErrorDetail(res))
   return res.json()
 }
 
@@ -145,7 +147,7 @@ export async function askQuestion(
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ question, subject_id: subjectId, top_k: 10 }),
   })
-  if (!res.ok || !res.body) throw new Error('Failed to ask question')
+  if (!res.ok || !res.body) throw new Error(await readErrorDetail(res))
 
   const reader = res.body.getReader()
   const decoder = new TextDecoder()

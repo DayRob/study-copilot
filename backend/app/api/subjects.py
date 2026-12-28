@@ -26,7 +26,8 @@ def list_subjects():
             """
             SELECT s.id, s.year, s.semester, s.name,
                    COUNT(DISTINCT sf.id) AS file_count,
-                   COUNT(DISTINCT c.id) AS chunk_count
+                   COUNT(DISTINCT c.id) AS chunk_count,
+                   EXISTS(SELECT 1 FROM subject_overviews o WHERE o.subject_id = s.id) AS has_overview
             FROM subjects s
             LEFT JOIN source_files sf ON sf.subject_id = s.id
             LEFT JOIN chunks c ON c.source_file_id = sf.id
@@ -34,7 +35,7 @@ def list_subjects():
             ORDER BY s.year, s.semester, s.name
             """
         ).fetchall()
-        return [dict(row) for row in rows]
+        return [{**dict(row), "has_overview": bool(row["has_overview"])} for row in rows]
 
 
 @router.get("/{subject_id}/files")

@@ -140,3 +140,16 @@ def test_export_merges_case_variants_and_removes_only_generated_leftovers(db):
     assert sorted(p.name for p in concepts.iterdir()) == ["Perso.md", "Security.md"]
     card = (concepts / "Security.md").read_text(encoding="utf-8")
     assert all(f"explication {sid}" in card for sid in ids)
+
+
+def test_subject_list_tells_which_subjects_have_a_summary(db, monkeypatch):
+    with_summary = add_subject("Avec", {"a.pdf": 10})
+    add_subject("Sans", {"b.pdf": 10})
+
+    class Provider:
+        async def complete_structured(self, *args, **kwargs):
+            return GOOD
+
+    monkeypatch.setattr(subjects, "get_llm_provider", Provider)
+    asyncio.run(subjects.regenerate_subject_overview(with_summary))
+    assert {s["name"]: s["has_overview"] for s in subjects.list_subjects()} == {"Avec": True, "Sans": False}
