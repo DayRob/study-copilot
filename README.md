@@ -105,6 +105,10 @@ curl http://localhost:8000/ingest/status
 
 La première ingestion peut prendre plusieurs minutes ; les suivantes ne retraitent que les fichiers modifiés. Pour exclure des dossiers, créer un fichier `.ingestignore` (syntaxe gitignore) à la racine d'un dossier de cours.
 
+Les fichiers d'outillage (`package-lock.json`, `tsconfig.json`, dossiers `locales/`…) sont ignorés d'office. Les fiches sont rédigées en priorité à partir des PDF et DOCX ; les notes et le code ne servent qu'à compléter une matière qui en a trop peu.
+
+Une fiche déjà générée n'est pas refaite automatiquement : utiliser le bouton de régénération de la matière. Sur une machine sans GPU, augmenter `OLLAMA_TIMEOUT_SECONDS`.
+
 ## Sécurité
 
 L'application est mono-utilisateur et sans authentification ; elle est donc conçue pour rester locale :

@@ -10,8 +10,9 @@ from app.rag.overview import (
     OVERVIEW_SCHEMA,
     OVERVIEW_SYSTEM_PROMPT,
     build_overview_prompt,
+    is_usable_overview,
     pick_examples,
-    sample_subject_chunks,
+    sample_overview_chunks,
 )
 from app.rag.resources import match_resources
 
@@ -77,7 +78,7 @@ async def _generate_overview(subject_id: int, subject_name: str) -> dict:
             detail="ANTHROPIC_API_KEY n'est pas configurée (backend/.env) — nécessaire pour générer la fiche.",
         )
 
-    chunks = sample_subject_chunks(subject_id)
+    chunks = sample_overview_chunks(subject_id)
     if not chunks:
         raise HTTPException(status_code=404, detail="Aucun contenu ingéré pour ce sujet pour l'instant.")
 
@@ -92,6 +93,11 @@ async def _generate_overview(subject_id: int, subject_name: str) -> dict:
             status_code=503,
             detail=f"Le modèle ({settings.llm_provider}) n'a pas répondu : {exc}",
         ) from exc
+    if not is_usable_overview(result):
+        raise HTTPException(
+            status_code=502,
+            detail="Le modèle a renvoyé une fiche inexploitable ; l'ancienne fiche est conservée. Réessaie.",
+        )
 
     examples = [
         {

@@ -5,7 +5,6 @@ import httpx
 
 from app.config import get_settings
 
-TIMEOUT = httpx.Timeout(360.0, connect=10.0)
 # Ollama's default context window (often 2048-4096 tokens) is too small for the
 # numbered-excerpt prompts this app sends (up to ~9-10k tokens for an overview
 # or a game question batch) -- an undersized context silently truncates or can
@@ -21,6 +20,7 @@ class OllamaProvider:
         settings = get_settings()
         self._base_url = settings.ollama_base_url.rstrip("/")
         self._model = settings.ollama_model
+        self._timeout = httpx.Timeout(settings.ollama_timeout_seconds, connect=10.0)
 
     def _messages(self, system: str, user: str) -> list[dict[str, str]]:
         return [
@@ -29,13 +29,15 @@ class OllamaProvider:
         ]
 
     async def complete(self, system: str, user: str, *, fast: bool = False) -> str:
-        async with httpx.AsyncClient(timeout=TIMEOUT) as client:
+        async with httpx.AsyncClient(timeout=self._timeout) as client:
             response = await client.post(
                 f"{self._base_url}/api/chat",
                 json={
                     "model": self._model,
                     "messages": self._messages(system, user),
                     "stream": False,
+                    # Reasoning models would spend the context and minutes thinking first.
+                    "think": False,
                     "options": {"num_ctx": NUM_CTX},
                 },
             )
@@ -45,13 +47,15 @@ class OllamaProvider:
     async def complete_structured(
         self, system: str, user: str, schema: dict[str, Any], *, fast: bool = False
     ) -> dict[str, Any]:
-        async with httpx.AsyncClient(timeout=TIMEOUT) as client:
+        async with httpx.AsyncClient(timeout=self._timeout) as client:
             response = await client.post(
                 f"{self._base_url}/api/chat",
                 json={
                     "model": self._model,
                     "messages": self._messages(system, user),
                     "stream": False,
+                    # Reasoning models would spend the context and minutes thinking first.
+                    "think": False,
                     "format": schema,
                     "options": {"num_ctx": NUM_CTX},
                 },
@@ -60,7 +64,7 @@ class OllamaProvider:
             return json.loads(response.json()["message"]["content"])
 
     async def stream(self, system: str, user: str, *, fast: bool = False) -> AsyncIterator[str]:
-        async with httpx.AsyncClient(timeout=TIMEOUT) as client:
+        async with httpx.AsyncClient(timeout=self._timeout) as client:
             async with client.stream(
                 "POST",
                 f"{self._base_url}/api/chat",
@@ -68,6 +72,8 @@ class OllamaProvider:
                     "model": self._model,
                     "messages": self._messages(system, user),
                     "stream": True,
+                    # Reasoning models would spend the context and minutes thinking first.
+                    "think": False,
                     "options": {"num_ctx": NUM_CTX},
                 },
             ) as response:
