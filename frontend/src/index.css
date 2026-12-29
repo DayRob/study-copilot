@@ -1,104 +1,132 @@
 @import "tailwindcss";
+@import "@fontsource-variable/unbounded/wght.css";
+@import "@fontsource-variable/atkinson-hyperlegible-next/wght.css";
 
 @theme {
-  --color-paper: #eef0ec;
+  --color-page: #e4e9f7;
   --color-panel: #ffffff;
-  --color-ink: #1b2430;
-  --color-ink-soft: #5b6472;
-  --color-amber: #d97a34;
-  --color-amber-soft: #f4e3d3;
-  --color-signal: #1e7a6e;
-  --color-signal-soft: #dbeae7;
-  --color-alert: #b8433a;
-  --color-alert-soft: #f5dfdc;
-  --color-rail: #161d2a;
-  --color-rail-line: rgba(238, 240, 236, 0.1);
-  --color-grid-line: rgba(27, 36, 48, 0.07);
+  --color-ink: #1a1f4b;
+  --color-soft: #545b84;
+  --color-line: #cbd3ec;
+  --color-action: #2f5af0;
+  --color-ok: #0b7a55;
+  --color-ok-bg: #d6f5e9;
+  --color-bad: #b8321f;
+  --color-bad-bg: #ffe3de;
 
-  --font-display: "IBM Plex Sans Condensed", system-ui, sans-serif;
-  --font-body: "IBM Plex Sans", system-ui, sans-serif;
-  --font-data: "IBM Plex Mono", ui-monospace, monospace;
-}
+  /* The rack itself is dark in both themes. */
+  --color-chassis: #232a5c;
+  --color-chassis-hi: #303975;
+  --color-socket: #0e1233;
 
-:root {
-  color-scheme: light;
-}
+  --color-cable-blue: #5b84ff;
+  --color-cable-yellow: #ffc42e;
+  --color-cable-coral: #ff7a65;
+  --color-cable-mint: #2fd39d;
+  --color-cable-lilac: #b08cff;
 
-body {
-  margin: 0;
-  font-family: var(--font-body);
-  background-color: var(--color-paper);
-  color: var(--color-ink);
-}
+  --font-display: "Unbounded Variable", system-ui, sans-serif;
+  --font-body: "Atkinson Hyperlegible Next Variable", system-ui, sans-serif;
 
-h1, h2, h3 {
-  font-family: var(--font-display);
-}
+  --animate-plug: plug 0.45s cubic-bezier(0.3, 1.6, 0.5, 1) both;
+  --animate-unplug: unplug 0.4s ease-out both;
+  --animate-blink: blink 1.1s steps(2, jump-none) infinite;
+  --animate-drawer: drawer 0.22s ease-out both;
 
-.grid-paper {
-  background-image:
-    linear-gradient(var(--color-grid-line) 1px, transparent 1px),
-    linear-gradient(90deg, var(--color-grid-line) 1px, transparent 1px);
-  background-size: 24px 24px;
-}
-
-/* Blueprint-style corner registration marks on cards */
-.corner-marks {
-  position: relative;
-}
-.corner-marks::before,
-.corner-marks::after {
-  content: "";
-  position: absolute;
-  width: 7px;
-  height: 7px;
-  border-color: var(--color-amber);
-  opacity: 0.55;
-}
-.corner-marks::before {
-  top: 6px;
-  left: 6px;
-  border-top: 1.5px solid;
-  border-left: 1.5px solid;
-}
-.corner-marks::after {
-  bottom: 6px;
-  right: 6px;
-  border-bottom: 1.5px solid;
-  border-right: 1.5px solid;
+  @keyframes plug {
+    from { transform: translateY(26px); }
+  }
+  @keyframes unplug {
+    20%, 60% { transform: translateX(-3px); }
+    40%, 80% { transform: translateX(3px); }
+  }
+  @keyframes blink {
+    from { opacity: 0.25; }
+    to { opacity: 1; }
+  }
+  @keyframes drawer {
+    from { transform: translateX(40px); opacity: 0; }
+  }
 }
 
-/* Citation evidence tags: bracketed mono markers, the app's signature element */
-.evidence-tag {
-  font-family: var(--font-data);
-  font-size: 11px;
-  font-weight: 600;
-  color: var(--color-amber);
-  background: var(--color-amber-soft);
-  border: 1px solid color-mix(in srgb, var(--color-amber) 35%, transparent);
-  border-radius: 3px;
-  padding: 1px 5px;
-  line-height: 1.5;
+:root { color-scheme: light dark; }
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --color-page: #12152f;
+    --color-panel: #1c2148;
+    --color-ink: #eceffc;
+    --color-soft: #aab2dc;
+    --color-line: #343c70;
+    --color-action: #4a70f5;
+    --color-ok: #5fe0b3;
+    --color-ok-bg: #143f3c;
+    --color-bad: #ff9c8b;
+    --color-bad-bg: #4a2236;
+    --color-chassis: #282f66;
+  }
 }
 
-::-webkit-scrollbar {
-  width: 10px;
-  height: 10px;
-}
-::-webkit-scrollbar-thumb {
-  background-color: color-mix(in srgb, var(--color-ink) 18%, transparent);
-  border-radius: 999px;
-}
-::-webkit-scrollbar-track {
-  background: transparent;
-}
-
-@keyframes slide-in {
-  from { transform: translateX(100%); }
-  to { transform: translateX(0); }
+@layer base {
+  body {
+    margin: 0;
+    font-family: var(--font-body);
+    background: var(--color-page);
+    color: var(--color-ink);
+  }
+  h1, h2 { font-family: var(--font-display); text-wrap: balance; }
+  button:not(:disabled), select { cursor: pointer; }
+  :focus-visible { outline: 3px solid var(--color-cable-yellow); outline-offset: 2px; }
 }
 
-@keyframes trace-in {
-  from { stroke-dashoffset: 40; opacity: 0; }
-  to { stroke-dashoffset: 0; opacity: 1; }
+@layer components {
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    min-height: 2.75rem;
+    padding: 0.5rem 1.25rem;
+    border-radius: 0.875rem;
+    font-weight: 700;
+    color: #fff;
+    background: var(--color-action);
+    /* A key you press: the edge disappears when pushed. */
+    box-shadow: 0 4px 0 color-mix(in srgb, var(--color-action) 65%, #000);
+    transition: transform 0.08s, box-shadow 0.08s;
+  }
+  .btn:active:not(:disabled) {
+    transform: translateY(4px);
+    box-shadow: 0 0 0 transparent;
+  }
+  .btn:disabled { opacity: 0.5; cursor: not-allowed; }
+
+  .btn-quiet {
+    min-height: 2.75rem;
+    padding: 0.5rem 1rem;
+    border-radius: 0.875rem;
+    font-weight: 600;
+    border: 2px solid var(--color-line);
+    background: var(--color-panel);
+  }
+  .btn-quiet:hover:not(:disabled) { border-color: var(--color-action); }
+  .btn-quiet:disabled { opacity: 0.6; }
+
+  .flip { perspective: 900px; }
+  .flip-inner {
+    display: grid;
+    transform-style: preserve-3d;
+    transition: transform 0.4s;
+  }
+  .flip[aria-pressed="true"] .flip-inner { transform: rotateY(180deg); }
+  .flip-face { grid-area: 1 / 1; backface-visibility: hidden; }
+  .flip-back { transform: rotateY(180deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, ::before, ::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
 }

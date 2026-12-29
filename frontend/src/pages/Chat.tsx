@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useRef, useState } from 'react'
+import { memo, useEffect, useRef, useState, type FormEvent } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { askQuestion, fetchSubjects, type Citation } from '../api/client'
 
@@ -10,185 +10,168 @@ interface Turn {
   pending: boolean
 }
 
-const SUGGESTIONS = [
-  "Explique-moi les principes de l'architecture hexagonale",
-  'Quelles sont les étapes clés du threat hunting ?',
-  "Résume les bonnes pratiques vues en cours sur Terraform",
-]
+// Module-level so the conversation survives a trip to another page.
+let savedTurns: Turn[] = []
 
 export default function Chat() {
   const { data: subjects } = useQuery({ queryKey: ['subjects'], queryFn: fetchSubjects })
   const [subjectId, setSubjectId] = useState<number | null>(null)
   const [question, setQuestion] = useState('')
-  const [turns, setTurns] = useState<Turn[]>([])
-  const scrollRef = useRef<HTMLDivElement>(null)
+  const [turns, setTurns] = useState<Turn[]>(savedTurns)
+  const scroller = useRef<HTMLDivElement>(null)
+  const pinned = useRef(true)
 
+  // Follow the answer as it is written, unless the reader has scrolled up.
   useEffect(() => {
-    scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: 'smooth' })
+    if (pinned.current) scroller.current?.scrollTo({ top: scroller.current.scrollHeight })
   }, [turns])
 
-  const loading = turns.length > 0 && turns[turns.length - 1].pending
+  const loading = turns.at(-1)?.pending ?? false
 
-  async function handleAsk(q?: string) {
-    const text = (q ?? question).trim()
+  function commit(next: (prev: Turn[]) => Turn[]) {
+    savedTurns = next(savedTurns)
+    setTurns(savedTurns)
+  }
+
+  async function ask(text: string) {
     if (!text || loading) return
     setQuestion('')
-    setTurns((prev) => [...prev, { question: text, answer: '', citations: [], error: null, pending: true }])
-
+    pinned.current = true
+    commit((prev) => [...prev, { question: text, answer: '', citations: [], error: null, pending: true }])
     const update = (patch: Partial<Turn>) =>
-      setTurns((prev) => prev.map((t, i) => (i === prev.length - 1 ? { ...t, ...patch } : t)))
+      commit((prev) => prev.map((t, i) => (i === prev.length - 1 ? { ...t, ...patch } : t)))
 
-    let fullAnswer = ''
+    // Tokens can arrive faster than the screen refreshes: paint once per frame.
+    let answer = ''
+    let frame = 0
+    const flush = () => {
+      cancelAnimationFrame(frame)
+      frame = 0
+    }
     try {
       await askQuestion(
         text,
         subjectId,
         (delta) => {
-          fullAnswer += delta
-          update({ answer: fullAnswer })
+          answer += delta
+          frame ||= requestAnimationFrame(() => {
+            frame = 0
+            update({ answer })
+          })
         },
-        (citations) => update({ citations, pending: false }),
+        (citations) => {
+          flush()
+          update({ answer, citations })
+        },
       )
+      flush()
+      update({ answer, pending: false })
     } catch (err) {
-      update({
-        error: err instanceof Error ? err.message : "La question n'a pas pu aboutir.",
-        pending: false,
-      })
+      flush()
+      update({ answer, pending: false, error: err instanceof Error ? err.message : 'raison inconnue' })
     }
   }
 
+  function submit(e: FormEvent) {
+    e.preventDefault()
+    void ask(question.trim())
+  }
+
+  const suggestions = (subjects ?? [])
+    .filter((s) => s.chunk_count > 0)
+    .slice(0, 3)
+    .map((s) => `Quelles sont les notions à retenir en ${s.name.replaceAll('_', ' ')} ?`)
+
   return (
-    <div className="h-full flex flex-col">
-      <header className="bg-panel px-8 py-4 flex flex-wrap items-center justify-between gap-3 border-b border-ink/8">
-        <div className="min-w-0">
-          <p className="font-data text-[10px] tracking-wider text-ink-soft uppercase">Session active</p>
-          <h1 className="font-display text-xl font-semibold text-ink truncate">Questions de cours</h1>
-        </div>
+    <div className="mx-auto flex h-full max-w-3xl flex-col px-4 sm:px-8">
+      <div
+        ref={scroller}
+        onScroll={(e) => {
+          const el = e.currentTarget
+          pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight < 60
+        }}
+        className="flex-1 overflow-y-auto py-6"
+      >
+        {turns.length === 0 ? (
+          <>
+            <h1 className="text-2xl font-semibold sm:text-3xl">Qu’est-ce qui coince ?</h1>
+            <p className="mt-2 text-lg text-soft">La réponse vient de tes cours, avec le fichier et la page pour vérifier.</p>
+            <div className="mt-6 flex flex-col gap-3">
+              {suggestions.map((s) => (
+                <button key={s} className="btn-quiet text-left text-lg" onClick={() => ask(s)}>{s}</button>
+              ))}
+            </div>
+          </>
+        ) : (
+          <div className="flex flex-col gap-6">
+            {turns.map((turn, i) => <TurnView key={i} turn={turn} />)}
+          </div>
+        )}
+      </div>
+
+      <form onSubmit={submit} className="mb-4 flex flex-wrap gap-2 rounded-3xl bg-panel p-2">
+        <label className="sr-only" htmlFor="scope">Chercher dans</label>
         <select
-          className="border border-ink/12 rounded px-3 py-2 text-sm bg-paper text-ink font-data focus:outline-none focus:ring-2 focus:ring-amber/30 shrink-0 max-w-[240px]"
+          id="scope"
+          className="min-h-11 w-full rounded-2xl bg-page px-3 font-semibold sm:w-44"
           value={subjectId ?? ''}
           onChange={(e) => setSubjectId(e.target.value ? Number(e.target.value) : null)}
         >
-          <option value="">tous les sujets</option>
-          {subjects?.map((s) => (
-            <option key={s.id} value={s.id}>
-              {s.year}{s.semester ? ` · ${s.semester}` : ''} · {s.name}
-            </option>
-          ))}
+          <option value="">Tous les cours</option>
+          {subjects?.map((s) => <option key={s.id} value={s.id}>{s.name.replaceAll('_', ' ')} ({s.year})</option>)}
         </select>
-      </header>
-
-      <div ref={scrollRef} className="flex-1 overflow-y-auto grid-paper px-8 py-6">
-        <div className="max-w-3xl mx-auto flex flex-col gap-6">
-          {turns.length === 0 && (
-            <div className="flex flex-col items-center justify-center text-center py-20 gap-4">
-              <p className="font-data text-3xl text-amber/70">[?]</p>
-              <p className="text-ink-soft text-sm max-w-sm">
-                Pose une question sur n'importe lequel de tes cours ingérés — chaque réponse cite ses sources exactes.
-              </p>
-              <div className="flex flex-col gap-2 w-full max-w-md">
-                {SUGGESTIONS.map((s) => (
-                  <button
-                    key={s}
-                    onClick={() => handleAsk(s)}
-                    className="text-left text-sm px-4 py-2.5 rounded border border-ink/10 bg-panel hover:border-amber/50 hover:bg-amber-soft/40 transition-colors text-ink-soft"
-                  >
-                    <span className="font-data text-amber/60 mr-1.5">›</span>
-                    {s}
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
-
-          {turns.map((turn, i) => (
-            <div key={i} className="flex flex-col gap-3">
-              <div className="flex justify-end">
-                <div className="bg-ink text-paper rounded-lg rounded-br-sm px-4 py-2.5 max-w-lg text-sm">
-                  {turn.question}
-                </div>
-              </div>
-
-              <div className="flex justify-start">
-                <div className="corner-marks bg-panel border border-ink/10 rounded-lg rounded-bl-sm px-4 py-3 max-w-lg shadow-sm">
-                  {turn.error ? (
-                    <p className="text-sm text-alert">{turn.error}</p>
-                  ) : (
-                    <>
-                      <p className="text-sm text-ink whitespace-pre-wrap leading-relaxed">
-                        {turn.answer ? <AnnotatedAnswer text={turn.answer} /> : turn.pending && <TypingDots />}
-                      </p>
-                      {turn.citations.length > 0 && (
-                        <div className="mt-3 pt-3 border-t border-dashed border-ink/12 flex flex-col gap-1">
-                          {turn.citations.map((c) => (
-                            <div key={c.marker} title={c.absolute_path} className="flex items-baseline gap-2 text-xs">
-                              <span className="evidence-tag shrink-0">{c.marker}</span>
-                              <span className="font-data text-ink-soft truncate">
-                                {c.subject_name} · {c.relative_path.split(/[\\/]/).pop()}
-                                {c.page_start ? ` · p.${c.page_start}` : ''}
-                              </span>
-                            </div>
-                          ))}
-                        </div>
-                      )}
-                    </>
-                  )}
-                </div>
-              </div>
-            </div>
-          ))}
-        </div>
-      </div>
-
-      <div className="bg-panel px-8 py-4 border-t border-ink/8">
-        <div className="max-w-3xl mx-auto flex gap-3">
-          <div className="flex-1 flex items-center border border-ink/12 rounded-lg px-4 focus-within:ring-2 focus-within:ring-amber/30 bg-paper">
-            <span className="font-data text-amber/60 mr-2">›</span>
-            <input
-              className="flex-1 bg-transparent py-3 text-sm focus:outline-none placeholder:text-ink-soft/60"
-              placeholder="pose une question sur tes cours..."
-              value={question}
-              onChange={(e) => setQuestion(e.target.value)}
-              onKeyDown={(e) => e.key === 'Enter' && handleAsk()}
-              disabled={loading}
-            />
-          </div>
-          <button
-            className="bg-amber hover:bg-amber/90 text-paper px-5 py-3 rounded-lg text-sm font-medium disabled:opacity-40 transition-colors font-display"
-            onClick={() => handleAsk()}
-            disabled={loading || !question.trim()}
-          >
-            Envoyer
-          </button>
-        </div>
-      </div>
+        <label className="sr-only" htmlFor="question">Ta question</label>
+        <input
+          id="question"
+          autoComplete="off"
+          maxLength={4000}
+          className="min-h-11 min-w-0 flex-1 rounded-2xl bg-transparent px-3 text-lg placeholder:text-soft"
+          placeholder="Pose ta question"
+          value={question}
+          onChange={(e) => setQuestion(e.target.value)}
+        />
+        <button className="btn" disabled={loading || !question.trim()}>Demander</button>
+      </form>
     </div>
   )
 }
 
-function AnnotatedAnswer({ text }: { text: string }) {
-  const parts = text.split(/(\[\d+\])/g)
+const TurnView = memo(function TurnView({ turn }: { turn: Turn }) {
   return (
-    <>
-      {parts.map((part, i) => {
-        const match = part.match(/^\[(\d+)\]$/)
-        if (!match) return <Fragment key={i}>{part}</Fragment>
-        return (
-          <span key={i} className="evidence-tag mx-0.5 align-middle">
-            {match[1]}
-          </span>
-        )
-      })}
-    </>
+    <article className="flex flex-col gap-3">
+      <p className="max-w-[85%] self-end rounded-3xl rounded-br-md bg-action px-5 py-3 text-lg break-words text-white">{turn.question}</p>
+      <div className="max-w-[95%] self-start rounded-3xl rounded-bl-md bg-panel px-5 py-4">
+        {turn.answer && <div className="text-lg leading-relaxed break-words whitespace-pre-wrap"><Rich text={turn.answer} /></div>}
+        {turn.pending && !turn.answer && <p role="status" className="text-soft">Recherche dans tes cours…</p>}
+        {turn.error && <p role="alert" className="text-bad">Réponse interrompue : {turn.error}</p>}
+        {turn.citations.length > 0 && (
+          <ol className="mt-4 flex flex-col gap-1.5 border-t-2 border-line pt-3">
+            {turn.citations.map((c) => (
+              <li key={c.marker} title={c.absolute_path} className="flex gap-2 text-soft">
+                <Marker n={c.marker} />
+                <span className="min-w-0 break-words">
+                  {c.relative_path.split(/[\\/]/).pop()}
+                  {c.page_start ? `, page ${c.page_start}` : ''} ({c.subject_name.replaceAll('_', ' ')})
+                </span>
+              </li>
+            ))}
+          </ol>
+        )}
+      </div>
+    </article>
   )
-}
+})
 
-function TypingDots() {
-  return (
-    <span className="inline-flex gap-1 items-center h-4">
-      <span className="w-1.5 h-1.5 rounded-full bg-amber/50 animate-bounce [animation-delay:-0.3s]" />
-      <span className="w-1.5 h-1.5 rounded-full bg-amber/50 animate-bounce [animation-delay:-0.15s]" />
-      <span className="w-1.5 h-1.5 rounded-full bg-amber/50 animate-bounce" />
-    </span>
-  )
+const Marker = ({ n }: { n: number | string }) => (
+  <span className="inline-block h-fit rounded-md bg-cable-yellow px-1.5 text-sm font-bold text-socket">{n}</span>
+)
+
+/** Source markers plus the bold and code marks local models like to write. */
+function Rich({ text }: { text: string }) {
+  return text.split(/(\[\d+\]|\*\*[^*\n]+\*\*|`[^`\n]+`)/g).map((part, i) => {
+    if (/^\[\d+\]$/.test(part)) return <Marker key={i} n={part.slice(1, -1)} />
+    if (/^\*\*.+\*\*$/.test(part)) return <strong key={i}>{part.slice(2, -2)}</strong>
+    if (/^`.+`$/.test(part)) return <code key={i} className="rounded bg-page px-1">{part.slice(1, -1)}</code>
+    return part
+  })
 }

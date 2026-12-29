@@ -22,6 +22,7 @@ from app.db.connection import get_connection
 
 EXPORT_FOLDER_NAME = "Cours CPE"
 CONCEPTS_FOLDER_NAME = "_Concepts"
+CONCEPT_NOTE_MARKER = "*Abordé dans "
 
 
 def slugify(name: str) -> str:
@@ -102,12 +103,25 @@ def _write_subject_note(
     return path
 
 
+def _remove_stale_concept_notes(concepts_root: Path, current: set[str]) -> None:
+    """Drops cards left over from earlier summaries, which would otherwise keep
+    showing outdated explanations. Only touches files this module generated."""
+    for path in concepts_root.glob("*.md"):
+        if path.name.casefold() in current:
+            continue
+        lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+        if len(lines) > 2 and lines[2].startswith(CONCEPT_NOTE_MARKER):
+            path.unlink()
+
+
 def _write_concept_notes(export_root: Path, vault_root: Path, concept_index: dict[str, list[dict]]) -> None:
     concepts_root = export_root / CONCEPTS_FOLDER_NAME
     concepts_root.mkdir(parents=True, exist_ok=True)
+    if concept_index:
+        _remove_stale_concept_notes(concepts_root, {f"{slugify(c)}.md".casefold() for c in concept_index})
     for concept, mentions in concept_index.items():
         path = concepts_root / f"{slugify(concept)}.md"
-        lines = [f"# {concept}", "", f"*Abordé dans {len(mentions)} sujet(s).*", ""]
+        lines = [f"# {concept}", "", f"{CONCEPT_NOTE_MARKER}{len(mentions)} sujet(s).*", ""]
         for m in mentions:
             rel = m["note_path"].relative_to(vault_root).as_posix()
             lines.append(f"## [[{rel[:-3]}|{m['subject_name']}]]")
@@ -171,6 +185,9 @@ def export_to_obsidian() -> dict | None:
 
     entries = []
     concept_index: dict[str, list[dict]] = defaultdict(list)
+    # 'Security' and 'security' are the same file on Windows and macOS, so they
+    # share one card (named after the first spelling) instead of overwriting it.
+    spelling: dict[str, str] = {}
 
     for s in subjects:
         overview = overviews.get(s["id"])
@@ -178,7 +195,8 @@ def export_to_obsidian() -> dict | None:
         entries.append({"year": s["year"], "semester": s["semester"], "name": s["name"], "note_path": note_path})
         if overview:
             for topic in overview.get("key_topics", []):
-                concept_index[topic["concept"]].append(
+                concept = spelling.setdefault(slugify(topic["concept"]).casefold(), topic["concept"])
+                concept_index[concept].append(
                     {"subject_name": s["name"], "note_path": note_path, "explanation": topic["explanation"]}
                 )
 

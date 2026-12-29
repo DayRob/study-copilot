@@ -10,8 +10,9 @@ from app.rag.overview import (
     OVERVIEW_SCHEMA,
     OVERVIEW_SYSTEM_PROMPT,
     build_overview_prompt,
+    is_usable_overview,
     pick_examples,
-    sample_subject_chunks,
+    sample_overview_chunks,
 )
 from app.rag.resources import match_resources
 
@@ -25,7 +26,8 @@ def list_subjects():
             """
             SELECT s.id, s.year, s.semester, s.name,
                    COUNT(DISTINCT sf.id) AS file_count,
-                   COUNT(DISTINCT c.id) AS chunk_count
+                   COUNT(DISTINCT c.id) AS chunk_count,
+                   EXISTS(SELECT 1 FROM subject_overviews o WHERE o.subject_id = s.id) AS has_overview
             FROM subjects s
             LEFT JOIN source_files sf ON sf.subject_id = s.id
             LEFT JOIN chunks c ON c.source_file_id = sf.id
@@ -33,7 +35,7 @@ def list_subjects():
             ORDER BY s.year, s.semester, s.name
             """
         ).fetchall()
-        return [dict(row) for row in rows]
+        return [{**dict(row), "has_overview": bool(row["has_overview"])} for row in rows]
 
 
 @router.get("/{subject_id}/files")
@@ -77,7 +79,7 @@ async def _generate_overview(subject_id: int, subject_name: str) -> dict:
             detail="ANTHROPIC_API_KEY n'est pas configurée (backend/.env) — nécessaire pour générer la fiche.",
         )
 
-    chunks = sample_subject_chunks(subject_id)
+    chunks = sample_overview_chunks(subject_id)
     if not chunks:
         raise HTTPException(status_code=404, detail="Aucun contenu ingéré pour ce sujet pour l'instant.")
 
@@ -92,6 +94,11 @@ async def _generate_overview(subject_id: int, subject_name: str) -> dict:
             status_code=503,
             detail=f"Le modèle ({settings.llm_provider}) n'a pas répondu : {exc}",
         ) from exc
+    if not is_usable_overview(result):
+        raise HTTPException(
+            status_code=502,
+            detail="Le modèle a renvoyé une fiche inexploitable ; l'ancienne fiche est conservée. Réessaie.",
+        )
 
     examples = [
         {

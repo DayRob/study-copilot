@@ -1,109 +1,116 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useEffect, useRef, useState } from 'react'
+import { useIsMutating, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   fetchSubjectOverview,
   regenerateSubjectOverview,
+  type KeyTopic,
   type Subject,
   type SubjectOverview,
 } from '../api/client'
+import { cableColor } from '../lib/cable'
+import { goTo } from '../lib/route'
+import { requestGame, MIN_CHUNKS } from '../lib/game'
+import Notice from './Notice'
 
-interface Props {
-  subject: Subject | null
-  onClose: () => void
-}
-
-export default function SubjectDrawer({ subject, onClose }: Props) {
+export default function SubjectDrawer({ subject, onClose }: { subject: Subject; onClose: () => void }) {
   const queryClient = useQueryClient()
-  const subjectId = subject?.id ?? null
+  const dialog = useRef<HTMLDialogElement>(null)
+  const key = ['subject-overview', subject.id]
 
-  const { data, isLoading, isError, error } = useQuery<SubjectOverview, Error>({
-    queryKey: ['subject-overview', subjectId],
-    queryFn: () => fetchSubjectOverview(subjectId!),
-    enabled: subjectId !== null,
+  useEffect(() => {
+    dialog.current?.showModal()
+  }, [])
+
+  const { data, isLoading, error } = useQuery<SubjectOverview, Error>({
+    queryKey: key,
+    queryFn: () => fetchSubjectOverview(subject.id),
+    // Without a stored summary this request would start a long generation:
+    // that is left to the button.
+    enabled: subject.has_overview,
     retry: false,
   })
 
-  const regenerate = useMutation({
-    mutationFn: () => regenerateSubjectOverview(subjectId!),
+  // Generation outlives this panel, so its state is tracked globally.
+  const generating = useIsMutating({ mutationKey: key }) > 0
+  const generate = useMutation({
+    mutationKey: key,
+    mutationFn: () => regenerateSubjectOverview(subject.id),
     onSuccess: (overview) => {
-      queryClient.setQueryData(['subject-overview', subjectId], overview)
+      queryClient.setQueryData(key, overview)
+      queryClient.invalidateQueries({ queryKey: ['subjects'] })
+      queryClient.invalidateQueries({ queryKey: ['knowledge-graph'] })
     },
   })
 
-  if (!subject) return null
+  const playable = subject.chunk_count >= MIN_CHUNKS
 
   return (
-    <div className="fixed inset-0 z-50 flex justify-end">
-      <div className="absolute inset-0 bg-ink/25" onClick={onClose} />
-
-      <div className="relative w-full max-w-lg bg-paper h-full shadow-xl flex flex-col animate-[slide-in_0.2s_ease-out]">
-        <div className="border-b border-ink/10 bg-panel px-6 py-4 flex items-start justify-between gap-3">
+    <dialog
+      ref={dialog}
+      onClose={onClose}
+      onClick={(e) => e.target === dialog.current && dialog.current.close()}
+      aria-labelledby="drawer-title"
+      className="animate-drawer ml-auto h-dvh max-h-none w-full max-w-xl bg-page text-ink backdrop:bg-socket/60"
+    >
+      <div className="flex h-full flex-col">
+        <header className="flex items-start justify-between gap-4 border-b-8 bg-panel px-5 py-4 sm:px-6" style={{ borderColor: cableColor(subject.id) }}>
           <div className="min-w-0">
-            <p className="font-data text-[10px] tracking-wider text-ink-soft uppercase">
-              {subject.year}{subject.semester ? ` · ${subject.semester}` : ''}
-            </p>
-            <h2 className="font-display text-lg font-semibold text-ink truncate">{subject.name}</h2>
+            <h2 id="drawer-title" className="text-lg font-semibold break-words sm:text-xl">{subject.name.replaceAll('_', ' ')}</h2>
+            <p className="mt-1 text-soft">{subject.file_count} {subject.file_count > 1 ? 'fichiers lus' : 'fichier lu'}</p>
           </div>
+          <button className="btn-quiet shrink-0" onClick={() => dialog.current?.close()}>Fermer</button>
+        </header>
+
+        <div className="flex flex-1 flex-col gap-7 overflow-y-auto px-5 py-6 sm:px-6">
           <button
-            onClick={onClose}
-            aria-label="Fermer"
-            className="text-ink-soft hover:text-ink p-1 shrink-0"
+            className="btn"
+            disabled={!playable}
+            onClick={() => {
+              requestGame(subject.id)
+              goTo('quiz')
+            }}
           >
-            <svg viewBox="0 0 24 24" fill="none" strokeWidth="1.8" stroke="currentColor" className="w-5 h-5">
-              <path strokeLinecap="round" strokeLinejoin="round" d="M6 18 18 6M6 6l12 12" />
-            </svg>
+            {playable ? 'Lancer un quiz sur ce cours' : 'Pas assez de contenu pour un quiz'}
           </button>
-        </div>
 
-        <div className="flex-1 overflow-y-auto px-6 py-5 flex flex-col gap-6">
-          {isLoading && <OverviewSkeleton />}
+          {generating && (
+            <p role="status" className="rounded-2xl bg-panel px-4 py-3">
+              Rédaction de la fiche en cours. Compte plusieurs minutes sans carte graphique ; tu peux fermer ce panneau.
+            </p>
+          )}
+          {generate.isError && !generating && <Notice>{generate.error.message}</Notice>}
+          {error && !generating && <Notice>{error.message}</Notice>}
+          {isLoading && <div className="h-40 animate-pulse rounded-2xl bg-panel" />}
 
-          {isError && (
-            <div className="bg-amber-soft border border-amber/30 text-ink text-sm rounded px-4 py-3">
-              {error.message}
+          {!data && !generating && !isLoading && (
+            <div className="rounded-2xl bg-panel px-5 py-6 text-center">
+              <p className="mb-4">Ce cours n’a pas encore de fiche. Elle sera rédigée à partir de tes documents.</p>
+              <button className="btn-quiet" onClick={() => generate.mutate()}>Créer la fiche</button>
             </div>
           )}
 
           {data && (
             <>
-              <section>
-                <p className="font-data text-[10px] tracking-wider text-ink-soft uppercase mb-1.5">Résumé</p>
-                <p className="text-sm text-ink leading-relaxed whitespace-pre-wrap">{data.summary}</p>
-              </section>
+              {data.key_topics.length > 0 && <Flashcards topics={data.key_topics} />}
 
-              {data.key_topics.length > 0 && (
-                <section>
-                  <p className="font-data text-[10px] tracking-wider text-ink-soft uppercase mb-2">
-                    Notions clés
-                  </p>
-                  <div className="flex flex-col gap-2.5">
-                    {data.key_topics.map((topic) => (
-                      <div key={topic.concept} className="border-l-2 border-signal pl-3">
-                        <p className="text-sm font-semibold text-signal">{topic.concept}</p>
-                        <p className="text-sm text-ink-soft leading-relaxed mt-0.5">{topic.explanation}</p>
-                      </div>
-                    ))}
-                  </div>
-                </section>
-              )}
+              <section>
+                <h3 className="mb-2 text-lg font-bold">L’essentiel</h3>
+                <p className="leading-relaxed whitespace-pre-wrap">{data.summary}</p>
+              </section>
 
               {data.examples.length > 0 && (
                 <section>
-                  <p className="font-data text-[10px] tracking-wider text-ink-soft uppercase mb-2">
-                    Pièces à l'appui
-                  </p>
-                  <div className="flex flex-col gap-2">
+                  <h3 className="mb-2 text-lg font-bold">Dans tes documents</h3>
+                  <div className="flex flex-col gap-3">
                     {data.examples.map((ex, i) => (
-                      <div key={i} className="corner-marks border border-ink/10 rounded px-4 py-3 bg-panel">
-                        <div className="flex items-baseline gap-2 mb-1.5">
-                          <span className="evidence-tag">{i + 1}</span>
-                        </div>
-                        <p className="text-sm text-ink whitespace-pre-wrap line-clamp-6">{ex.text}</p>
-                        <p className="font-data text-[11px] text-ink-soft mt-2">
+                      <figure key={i} className="rounded-2xl bg-panel px-4 py-3">
+                        <blockquote className="line-clamp-6 whitespace-pre-wrap">{ex.text}</blockquote>
+                        <figcaption className="mt-2 text-sm break-words text-soft">
                           {ex.relative_path.split(/[\\/]/).pop()}
-                          {ex.page_start ? ` · p.${ex.page_start}` : ''}
-                          {ex.line_start ? ` · l.${ex.line_start}-${ex.line_end}` : ''}
-                        </p>
-                      </div>
+                          {ex.page_start ? `, page ${ex.page_start}` : ''}
+                          {ex.line_start ? `, lignes ${ex.line_start} à ${ex.line_end}` : ''}
+                        </figcaption>
+                      </figure>
                     ))}
                   </div>
                 </section>
@@ -111,57 +118,60 @@ export default function SubjectDrawer({ subject, onClose }: Props) {
 
               {data.resources.length > 0 && (
                 <section>
-                  <p className="font-data text-[10px] tracking-wider text-ink-soft uppercase mb-2">
-                    Ressources
-                  </p>
-                  <div className="flex flex-col gap-1.5">
+                  <h3 className="mb-2 text-lg font-bold">Pour aller plus loin</h3>
+                  <ul className="flex flex-col gap-2">
                     {data.resources.map((r) => (
-                      <a
-                        key={r.url}
-                        href={r.url}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="text-sm text-signal hover:underline flex items-center gap-1.5"
-                      >
-                        <svg viewBox="0 0 24 24" fill="none" strokeWidth="1.8" stroke="currentColor" className="w-3.5 h-3.5 shrink-0">
-                          <path strokeLinecap="round" strokeLinejoin="round" d="M10 6H6a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-4M14 4h6v6M10 14 20 4" />
-                        </svg>
-                        {r.label}
-                      </a>
+                      <li key={r.url}>
+                        <a href={r.url} target="_blank" rel="noopener noreferrer" className="text-action underline underline-offset-4 dark:text-cable-blue">{r.label}</a>
+                      </li>
                     ))}
-                  </div>
+                  </ul>
                 </section>
               )}
 
-              <button
-                onClick={() => regenerate.mutate()}
-                disabled={regenerate.isPending}
-                className="font-data text-xs text-ink-soft hover:text-ink self-start disabled:opacity-50"
-              >
-                {regenerate.isPending ? 'régénération...' : '↻ régénérer la fiche'}
+              <p className="text-sm text-soft">Fiche rédigée par une IA : vérifie les points importants dans ton cours.</p>
+              <button className="btn-quiet self-start" onClick={() => generate.mutate()} disabled={generating}>
+                Refaire la fiche
               </button>
             </>
           )}
         </div>
       </div>
-    </div>
+    </dialog>
   )
 }
 
-function OverviewSkeleton() {
+/** Recall first, then check: the explanation stays hidden until the card is turned. */
+function Flashcards({ topics }: { topics: KeyTopic[] }) {
+  const [index, setIndex] = useState(0)
+  const [flipped, setFlipped] = useState(false)
+  const i = Math.min(index, topics.length - 1)
+  const topic = topics[i]
+
+  function move(step: number) {
+    setFlipped(false)
+    setIndex((i + step + topics.length) % topics.length)
+  }
+
   return (
-    <div className="flex flex-col gap-4 animate-pulse">
-      <div className="h-3 bg-ink/8 rounded w-full" />
-      <div className="h-3 bg-ink/8 rounded w-5/6" />
-      <div className="h-3 bg-ink/8 rounded w-3/4" />
-      <div className="flex gap-2 mt-2">
-        <div className="h-6 w-20 bg-ink/8 rounded" />
-        <div className="h-6 w-24 bg-ink/8 rounded" />
-        <div className="h-6 w-16 bg-ink/8 rounded" />
+    <section>
+      <h3 className="mb-2 text-lg font-bold">Notion {i + 1} sur {topics.length}</h3>
+      {/* key: a new card starts face up instead of revealing the next answer while turning back */}
+      <button key={i} className="flip block w-full text-left" aria-pressed={flipped} onClick={() => setFlipped(!flipped)}>
+        <span className="flip-inner">
+          <span aria-hidden={flipped} className="flip-face flex min-h-52 flex-col items-center justify-center gap-3 rounded-3xl bg-chassis p-6 text-center text-white">
+            <span className="font-display text-lg font-medium break-words">{topic.concept}</span>
+            <span className="text-white/75">Explique-la de tête, puis retourne la carte</span>
+          </span>
+          <span aria-hidden={!flipped} className="flip-face flip-back flex min-h-52 items-center rounded-3xl bg-panel p-6 leading-relaxed">
+            {topic.explanation}
+          </span>
+        </span>
+      </button>
+      <div className="mt-3 flex justify-between">
+        <button className="btn-quiet" onClick={() => move(-1)}>Précédente</button>
+        <button className="btn-quiet" onClick={() => move(1)}>Suivante</button>
       </div>
-      <p className="font-data text-xs text-ink-soft mt-2">
-        génération de la fiche en cours (peut prendre une minute en local)...
-      </p>
-    </div>
+    </section>
   )
 }

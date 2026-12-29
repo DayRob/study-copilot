@@ -25,6 +25,8 @@ class Settings(BaseSettings):
 
     ollama_base_url: str = "http://localhost:11434"
     ollama_model: str = "llama3.1:8b"
+    # CPU-only machines can need well over 6 minutes for a full summary.
+    ollama_timeout_seconds: float = 360.0
 
     embedding_model: str = "intfloat/multilingual-e5-base"
     embedding_dim: int = 768

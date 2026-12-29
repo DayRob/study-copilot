@@ -9,7 +9,16 @@ NAME_DENYLIST = {
     "node_modules", ".git", ".hg", ".svn", ".next", ".nuxt", "dist", "build",
     "__pycache__", ".mypy_cache", ".pytest_cache", ".ruff_cache", "target",
     ".gradle", ".idea", ".vscode", ".terraform", "coverage", ".tox",
-    "site-packages", "egg-info",
+    "site-packages", "egg-info", "locales", "i18n",
+}
+
+# Generated or tooling files (compared in lowercase): they carry no course
+# content, and one package-lock.json alone can outweigh a subject's slides.
+FILE_DENYLIST = {
+    "package-lock.json", "npm-shrinkwrap.json", "pnpm-lock.yaml", "package.json",
+    "composer.json", "angular.json", "components.json", "manifest.json",
+    "tsconfig.json", "tsconfig.app.json", "tsconfig.node.json", "tsconfig.spec.json",
+    ".eslintrc.json", ".oxlintrc.json",
 }
 
 # Extensions that are never worth extracting text from.
@@ -136,6 +145,8 @@ def discover_files(course_roots: list[Path]) -> list[DiscoveredFile]:
                     stack.append(entry)
                     continue
 
+                if entry.name.lower() in FILE_DENYLIST:
+                    continue
                 if entry.suffix.lower() in BINARY_DENYLIST:
                     continue
                 file_type = KNOWN_EXTENSIONS.get(entry.suffix.lower())
