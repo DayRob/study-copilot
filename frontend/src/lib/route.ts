@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from 'react'
 
-export type Page = 'cours' | 'quiz' | 'questions' | 'carte'
-const PAGES: Page[] = ['cours', 'quiz', 'questions', 'carte']
+export type Page = 'cours' | 'quiz' | 'questions' | 'carte' | 'veille'
+const PAGES: Page[] = ['cours', 'quiz', 'questions', 'carte', 'veille']
 
 const subscribe = (cb: () => void) => {
   window.addEventListener('hashchange', cb)

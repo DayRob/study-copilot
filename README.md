@@ -57,7 +57,7 @@ Tout tourne en local : embeddings calculés sur la machine, base SQLite unique, 
 | `backend/app/game/` | Règles du jeu : paliers de difficulté, XP, niveaux |
 | `backend/app/obsidian/` | Export des fiches et notions vers le coffre Obsidian |
 | `backend/app/llm/` | Abstraction du fournisseur LLM (Ollama / Anthropic) |
-| `frontend/src/pages/` | Onglets Questions, Cours, Carte et Jeu |
+| `frontend/src/pages/` | Onglets Cours, Quiz, Questions, Carte et Veille |
 
 ## Installation
 
@@ -109,12 +109,31 @@ Les fichiers d'outillage (`package-lock.json`, `tsconfig.json`, dossiers `locale
 
 Une fiche déjà générée n'est pas refaite automatiquement : ouvrir la matière et cliquer sur **Refaire la fiche**. Sur une machine sans GPU, augmenter `OLLAMA_TIMEOUT_SECONDS`.
 
+### Homelab (Docker)
+
+Créer `.env.homelab` à la racine (jamais commité) :
+
+```bash
+LAN_HOST=192.168.1.123                 # adresse du serveur, sans port
+OLLAMA_URL=http://192.168.1.120:11434
+OLLAMA_MODEL=qwen3.5:9b                # facultatif
+NOTES_DIR=/srv/study-copilot/notes     # un sous-dossier par matière, lu sans être modifié
+```
+
+```bash
+docker compose --env-file .env.homelab up -d --build
+```
+
+Ouvrir `http://LAN_HOST:8090`. Le modèle d'embedding est téléchargé à la première ingestion et gardé dans le volume `data`.
+
+Ne pas utiliser comme source le dossier `Cours CPE/` d'Obsidian : ce sont les fiches générées par l'application elle-même.
+
 ## Sécurité
 
-L'application est mono-utilisateur et sans authentification ; elle est donc conçue pour rester locale :
+L'application est mono-utilisateur et sans authentification ; elle ne doit jamais être exposée sur internet :
 
-- API et frontend exposés uniquement sur `127.0.0.1`
-- `TrustedHostMiddleware` pour bloquer les attaques par DNS rebinding
+- En développement, API et frontend exposés uniquement sur `127.0.0.1` ; avec Docker, seul le port `8090` est ouvert, sur le réseau local
+- `TrustedHostMiddleware` pour bloquer les attaques par DNS rebinding (adresses acceptées : `ALLOWED_HOSTS`)
 - CORS restreint à l'origine du frontend, méthodes `GET` / `POST` uniquement
 
 ## Feuille de route
@@ -124,8 +143,8 @@ L'application est mono-utilisateur et sans authentification ; elle est donc con�
 - [x] Fiches de révision et carte des connaissances
 - [x] Mode jeu avec progression
 - [x] Export Obsidian et synchronisation automatique
-- [ ] Onglet **Veille cyber** (CERT-FR, ANSSI) intégré au RAG — en cours sur la branche `cyber-veille`
-- [ ] Conteneurisation (Dockerfiles)
+- [x] Onglet **Veille cyber** (CERT-FR) intégré au RAG
+- [x] Conteneurisation (Dockerfiles)
 
 ## Auteur
 
