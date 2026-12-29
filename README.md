@@ -126,6 +126,8 @@ docker compose --env-file .env.homelab up -d --build
 
 Ouvrir `http://LAN_HOST:8090`. Le modèle d'embedding est téléchargé à la première ingestion et gardé dans le volume `data`.
 
+Les notes Markdown sont découpées par titre : une notion par titre `##` donne les réponses les plus rapides et les plus justes. Exclure les notes sommaire avec un `.ingestignore`.
+
 Ne pas utiliser comme source le dossier `Cours CPE/` d'Obsidian : ce sont les fiches générées par l'application elle-même.
 
 ## Sécurité

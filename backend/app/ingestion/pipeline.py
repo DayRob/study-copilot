@@ -15,6 +15,7 @@ from app.ingestion.chunking import (
     _split_words,
     chunk_code,
     chunk_docx_sections,
+    chunk_markdown,
     chunk_pdf_pages,
     enforce_char_cap,
 )
@@ -34,8 +35,14 @@ class IngestStats:
     files_skipped: int = 0
 
 
+# Bump when chunk_markdown changes: notes are then indexed again on the next sync.
+MARKDOWN_CHUNKING = b"headings-1"
+
+
 def _hash_file(path: Path) -> str:
     h = hashlib.sha256()
+    if path.suffix.lower() == ".md":
+        h.update(MARKDOWN_CHUNKING)
     with open(path, "rb") as f:
         for block in iter(lambda: f.read(1 << 20), b""):
             h.update(block)
@@ -67,6 +74,8 @@ def _extract_and_chunk(file: DiscoveredFile) -> list[Chunk]:
     else:
         # plain-text prose: .md, .txt, .json, .csv, .xml
         text, _ = extract_code(file.absolute_path)
+        if file.absolute_path.suffix.lower() == ".md":
+            return enforce_char_cap(chunk_markdown(text))
         pieces = _split_words(text, TARGET_WORDS, OVERLAP_WORDS) or ([text] if text.strip() else [])
         chunks = [Chunk(text=p, content_type="prose") for p in pieces]
     return enforce_char_cap(chunks)

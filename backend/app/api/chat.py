@@ -5,9 +5,10 @@ from fastapi import APIRouter
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
+from app.config import get_settings
 from app.db.connection import get_connection
 from app.llm.factory import get_llm_provider
-from app.rag.qa import SYSTEM_PROMPT, build_user_prompt, citations_from_answer
+from app.rag.qa import SYSTEM_PROMPT, build_user_prompt, citations_from_answer, limit_chars
 from app.rag.retriever import retrieve
 
 router = APIRouter(prefix="/qa", tags=["qa"])
@@ -18,12 +19,15 @@ class AskRequest(BaseModel):
     # overfetches top_k * 5) or the prompt size sent to a paid LLM API.
     question: str = Field(min_length=1, max_length=4000)
     subject_id: int | None = None
-    top_k: int = Field(default=10, ge=1, le=50)
+    # Defaults to RETRIEVAL_TOP_K.
+    top_k: int | None = Field(default=None, ge=1, le=50)
 
 
 @router.post("/ask")
 async def ask(request: AskRequest) -> StreamingResponse:
-    chunks = retrieve(request.question, top_k=request.top_k, subject_id=request.subject_id)
+    top_k = request.top_k or get_settings().retrieval_top_k
+    chunks = retrieve(request.question, top_k=top_k, subject_id=request.subject_id)
+    chunks = limit_chars(chunks, get_settings().retrieval_max_chars)
     user_prompt = build_user_prompt(request.question, chunks)
     provider = get_llm_provider()
 

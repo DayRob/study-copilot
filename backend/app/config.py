@@ -32,6 +32,9 @@ class Settings(BaseSettings):
     embedding_dim: int = 768
 
     retrieval_top_k: int = 10
+    # Upper bound on the course text sent with a question (0 = no limit). PDF
+    # pages are long, so a number of excerpts alone does not bound the wait.
+    retrieval_max_chars: int = 0
 
     cors_origins: list[str] = ["http://localhost:5173"]
 
