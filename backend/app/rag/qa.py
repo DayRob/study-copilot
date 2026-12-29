@@ -22,6 +22,20 @@ class Citation:
     line_end: int | None
 
 
+def limit_chars(chunks: list[RetrievedChunk], max_chars: int) -> list[RetrievedChunk]:
+    """Closest excerpts that fit in max_chars; always keeps the first one."""
+    if max_chars <= 0:
+        return chunks
+    kept: list[RetrievedChunk] = []
+    total = 0
+    for chunk in chunks:
+        total += len(chunk.text)
+        if kept and total > max_chars:
+            break
+        kept.append(chunk)
+    return kept
+
+
 def format_context(chunks: list[RetrievedChunk]) -> str:
     blocks = []
     for i, chunk in enumerate(chunks, start=1):

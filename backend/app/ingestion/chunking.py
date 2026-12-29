@@ -1,3 +1,4 @@
+import re
 from dataclasses import dataclass, replace
 
 from app.ingestion.extractors.docx import DocxSection
@@ -97,6 +98,51 @@ def chunk_docx_sections(sections: list[DocxSection]) -> list[Chunk]:
         for piece in _split_words(prefixed, TARGET_WORDS, OVERLAP_WORDS) or [prefixed]:
             chunks.append(Chunk(text=piece, content_type="prose"))
     return chunks
+
+
+_FRONTMATTER = re.compile(r"\A---\n.*?\n---\n", re.DOTALL)
+_HEADING = re.compile(r"(#{1,6})\s+(.+)")
+_LINK = re.compile(r"\[\[[^\]]*\]\]|\[[^\]]*\]\([^)]*\)")
+
+
+def chunk_markdown(text: str) -> list[Chunk]:
+    """One chunk per heading, prefixed with its parent headings: a section is
+    about one topic, so search finds it and the LLM has little to read."""
+    text = _FRONTMATTER.sub("", text.replace("\r\n", "\n"))
+    chunks: list[Chunk] = []
+    path: list[tuple[int, str]] = []
+    body: list[str] = []
+    in_code = False
+
+    def flush() -> None:
+        section = "\n".join(body).strip()
+        body.clear()
+        if not _has_prose(section):
+            return
+        title = " > ".join(name for _, name in path)
+        for piece in _split_words(section, TARGET_WORDS, OVERLAP_WORDS):
+            chunks.append(Chunk(text=f"{title}\n\n{piece}" if title else piece, content_type="prose"))
+
+    for line in text.split("\n"):
+        if line.lstrip().startswith("```"):
+            in_code = not in_code
+        heading = None if in_code else _HEADING.fullmatch(line.rstrip())
+        if heading is None:
+            body.append(line)
+            continue
+        flush()
+        level = len(heading[1])
+        path = [(lvl, name) for lvl, name in path if lvl < level]
+        path.append((level, heading[2]))
+    flush()
+    return chunks
+
+
+def _has_prose(section: str) -> bool:
+    """False for "see also" sections: a list of links answers no question."""
+    return any(len(_LINK.sub("", line).split()) > 5 for line in section.split("\n")) or (
+        bool(section) and not _LINK.search(section)
+    )
 
 
 def _looks_minified(text: str) -> bool:

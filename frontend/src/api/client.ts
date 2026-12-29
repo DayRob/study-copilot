@@ -187,7 +187,7 @@ export async function askQuestion(
   const res = await fetch(`${BASE}/qa/ask`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ question, subject_id: subjectId, top_k: 10 }),
+    body: JSON.stringify({ question, subject_id: subjectId }),
   })
   if (!res.ok || !res.body) throw new Error(await readErrorDetail(res))
 

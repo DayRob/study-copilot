@@ -12,6 +12,9 @@ services:
       OLLAMA_BASE_URL: ${OLLAMA_URL:?}
       OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen3.5:9b}
       OLLAMA_TIMEOUT_SECONDS: 1800
+      # Course text read per question: the main cost without a GPU.
+      RETRIEVAL_TOP_K: ${RETRIEVAL_TOP_K:-8}
+      RETRIEVAL_MAX_CHARS: ${RETRIEVAL_MAX_CHARS:-5000}
     volumes:
       - data:/app/data
       # One sub-folder per subject. Read-only: the app never edits the notes.
