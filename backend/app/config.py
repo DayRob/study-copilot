@@ -35,6 +35,10 @@ class Settings(BaseSettings):
 
     cors_origins: list[str] = ["http://localhost:5173"]
 
+    # Host names the API answers to. Add the server's LAN address when the app
+    # is not opened from the machine it runs on.
+    allowed_hosts: list[str] = ["localhost", "127.0.0.1", "[::1]"]
+
     # Obsidian integration: if set, subject fiches are auto-exported as
     # markdown notes here after every ingestion/regeneration, and this path
     # is also where the personal "Mes Notes" folder lives for round-trip
@@ -45,6 +49,16 @@ class Settings(BaseSettings):
     # re-ingestion -- avoids re-syncing on every keystroke while a note is
     # being saved repeatedly by an editor.
     watch_debounce_seconds: float = 8.0
+
+    # Cyber-security watch (CERT-FR/...): which connectors to run on
+    # POST /cyber/sync, and the shared HTTP politeness settings for all of them.
+    # "anssi" is off: cyber.gouv.fr now blocks automated reading, so it returns
+    # nothing. CERT-FR (run by ANSSI) offers public feeds.
+    cyber_connectors: list[str] = ["cert_fr"]
+    # Each publication costs one LLM call: only read the latest ones per feed.
+    cyber_items_per_feed: int = 10
+    cyber_rate_limit_seconds: float = 3.0
+    cyber_user_agent: str = "StudyCopilotCyberBot/0.1 (usage personnel, non commercial)"
 
     @property
     def resolved_db_path(self) -> Path:

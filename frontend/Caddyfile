@@ -1,0 +1,14 @@
+# Serves the interface and forwards /api to the backend, on one origin.
+:80 {
+	encode gzip
+	handle_path /api/* {
+		reverse_proxy backend:8000 {
+			# Answers are streamed word by word.
+			flush_interval -1
+		}
+	}
+	handle {
+		root * /srv
+		file_server
+	}
+}

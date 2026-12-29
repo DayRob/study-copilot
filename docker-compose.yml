@@ -1,21 +1,29 @@
-# Squelette pour un déploiement futur (phase 5 du plan). Pas encore utilisé
-# en dev local (voir README) : les Dockerfiles n'existent pas encore.
+# Local network only: the app has no login, so never expose this port to the internet.
+# Settings go in .env.homelab (never committed), see "Homelab" in the README.
+name: study-copilot
+
 services:
   backend:
     build: ./backend
-    ports:
-      # Loopback only: the API has no auth, so it must never be reachable
-      # from the local network (a bare "8000:8000" binds on 0.0.0.0).
-      - "127.0.0.1:8000:8000"
-    env_file: .env
+    restart: unless-stopped
+    environment:
+      COURSE_ROOTS: '["/cours/Notes"]'
+      ALLOWED_HOSTS: '["localhost","127.0.0.1","${LAN_HOST:?}"]'
+      OLLAMA_BASE_URL: ${OLLAMA_URL:?}
+      OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen3.5:9b}
+      OLLAMA_TIMEOUT_SECONDS: 1800
     volumes:
-      - ./backend/data:/app/data
-      # Mount your course folders read-only at the same paths referenced by COURSE_ROOTS in .env
-      # - "C:/Users/vous/Documents/Cours:/courses:ro"
+      - data:/app/data
+      # One sub-folder per subject. Read-only: the app never edits the notes.
+      - ${NOTES_DIR:?}:/cours/Notes:ro
 
-  frontend:
+  web:
     build: ./frontend
+    restart: unless-stopped
     ports:
-      - "127.0.0.1:5173:5173"
+      - "8090:80"
     depends_on:
       - backend
+
+volumes:
+  data:

@@ -1,4 +1,5 @@
 .env
+.env.homelab
 .claude/settings.local.json
 backend/.venv/
 backend/data/*.db
